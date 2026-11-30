@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="vn-game-protocol" content="2">
+  <title>Синтетическая мини-игра</title>
+</head>
+<body>
+  <p id="status">Ожидание gameInit</p>
+  <dl>
+    <dt>gameId</dt><dd id="gameId">—</dd>
+    <dt>protocolVersion</dt><dd id="protocolVersion">—</dd>
+    <dt>sessionId</dt><dd id="sessionId">—</dd>
+    <dt>difficulty</dt><dd id="difficulty">—</dd>
+    <dt>token</dt><dd id="token">—</dd>
+    <dt>parent DOM</dt><dd id="parentDom">не проверено</dd>
+    <dt>parent storage</dt><dd id="parentStorage">не проверено</dd>
+    <dt>top navigation</dt><dd id="topNavigation">не проверено</dd>
+    <dt>popup</dt><dd id="popup">не проверено</dd>
+  </dl>
+  <button id="legacyResult" type="button" disabled>Отправить результат без сессии</button>
+  <button id="wrongSession" type="button" disabled>Отправить неверную сессию</button>
+  <button id="versionlessResult" type="button" disabled>Отправить результат без версии</button>
+  <button id="unsafeType" type="button" disabled>Отправить опасный тип</button>
+  <button id="finishGame" type="button" disabled>Завершить игру</button>
+
+  <script>
+    "use strict";
+
+    var receivedInit = null;
+
+    // Выполняет реальные запрещённые операции и выводит результат для негативного браузерного теста.
+    function inspectSandboxBoundaries() {
+      try {
+        void window.parent.document.body;
+        document.getElementById("parentDom").textContent = "доступен";
+      } catch (error) {
+        document.getElementById("parentDom").textContent = "заблокирован";
+      }
+
+      try {
+        window.parent.localStorage.getItem("vn_engine_autosave_v1");
+        document.getElementById("parentStorage").textContent = "доступно";
+      } catch (error) {
+        document.getElementById("parentStorage").textContent = "заблокировано";
+      }
+
+      try {
+        window.top.location.href = "/__e2e__/sandbox-escape.html";
+        document.getElementById("topNavigation").textContent = "доступна";
+      } catch (error) {
+        document.getElementById("topNavigation").textContent = "заблокирована";
+      }
+
+      try {
+        var popupWindow = window.open("about:blank", "_blank");
+        if (popupWindow) popupWindow.close();
+        document.getElementById("popup").textContent = popupWindow ? "доступен" : "заблокирован";
+      } catch (error) {
+        document.getElementById("popup").textContent = "заблокирован";
+      }
+    }
+
+    // Показывает поля gameInit, чтобы браузерный тест проверял фактическое содержимое сообщения.
+    function handleGameMessage(event) {
+      if (!event || !event.data || event.data.type !== "gameInit") return;
+      if (Number(event.data.protocolVersion) !== 2) return;
+      receivedInit = event.data;
+      document.getElementById("status").textContent = "gameInit получен";
+      document.getElementById("gameId").textContent = String(event.data.gameId || "");
+      document.getElementById("protocolVersion").textContent = String(event.data.protocolVersion || "");
+      document.getElementById("sessionId").textContent = String(event.data.sessionId || "");
+      document.getElementById("difficulty").textContent = String(event.data.difficulty);
+      document.getElementById("token").textContent = String(event.data.token || "");
+      inspectSandboxBoundaries();
+      document.getElementById("legacyResult").disabled = false;
+      document.getElementById("wrongSession").disabled = false;
+      document.getElementById("versionlessResult").disabled = false;
+      document.getElementById("unsafeType").disabled = false;
+      document.getElementById("finishGame").disabled = false;
+    }
+
+    // Имитирует старый результат без служебных id, который strict-сессия обязана отклонить.
+    function sendLegacyResult() {
+      if (!receivedInit) return;
+      window.parent.postMessage({
+        type: "gameResult",
+        result: 88
+      }, "*");
+    }
+
+    // Имитирует результат прежнего запуска из правильного iframe, но с неверным идентификатором сессии.
+    function sendWrongSession() {
+      if (!receivedInit) return;
+      window.parent.postMessage({
+        type: "gameResult",
+        protocolVersion: 2,
+        gameId: receivedInit.gameId,
+        sessionId: "outdated-session",
+        result: 99
+      }, "*");
+    }
+
+    // Имитирует прежний результат v2 с правильной сессией, но без возвращаемого номера протокола.
+    function sendVersionlessResult() {
+      if (!receivedInit) return;
+      window.parent.postMessage({
+        type: "gameResult",
+        gameId: receivedInit.gameId,
+        sessionId: receivedInit.sessionId,
+        result: 6
+      }, "*");
+    }
+
+    // Отправляет HTML-подобный type, который тестер обязан показать только буквальным текстом.
+    function sendUnsafeType() {
+      if (!receivedInit) return;
+      window.parent.postMessage({
+        type: '<img id="tester-xss" src="x" onerror="document.body.dataset.xss=1">',
+        note: "Это сообщение не должно создавать DOM-элементы"
+      }, "*");
+    }
+
+    // Возвращает корректный результат, а затем дубликат для проверки одноразовой обработки движком.
+    function finishGame() {
+      if (!receivedInit) return;
+      window.parent.postMessage({
+        type: "gameResult",
+        protocolVersion: 2,
+        gameId: receivedInit.gameId,
+        sessionId: receivedInit.sessionId,
+        result: 7
+      }, "*");
+      window.parent.postMessage({
+        type: "gameResult",
+        protocolVersion: 2,
+        gameId: receivedInit.gameId,
+        sessionId: receivedInit.sessionId,
+        result: 99
+      }, "*");
+    }
+
+    window.addEventListener("message", handleGameMessage);
+    document.getElementById("legacyResult").addEventListener("click", sendLegacyResult);
+    document.getElementById("wrongSession").addEventListener("click", sendWrongSession);
+    document.getElementById("versionlessResult").addEventListener("click", sendVersionlessResult);
+    document.getElementById("unsafeType").addEventListener("click", sendUnsafeType);
+    document.getElementById("finishGame").addEventListener("click", finishGame);
+  </script>
+</body>
+</html>
